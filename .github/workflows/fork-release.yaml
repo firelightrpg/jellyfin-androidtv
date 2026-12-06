@@ -1,0 +1,68 @@
+name: Fork / Build & Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.20.1-dvr-1)"
+        required: true
+        default: "v0.20.1-dvr-1"
+  push:
+    tags:
+      - "v*-dvr*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Side-by-Side APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .tools-versions
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set JELLYFIN_VERSION
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "JELLYFIN_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest :playback:jellyfin:test
+
+      - name: Assemble side-by-side debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Collect APK
+        run: |
+          mkdir -p build/release-apks
+          cp app/build/outputs/apk/debug/*.apk build/release-apks/
+          ls -lh build/release-apks/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-androidtv-dvr-apk
+          path: build/release-apks/*.apk
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" build/release-apks/*.apk --clobber
+          else
+            gh release create "${RELEASE_TAG}" build/release-apks/*.apk \
+              --title "Jellyfin Android TV ${RELEASE_TAG}" \
+              --notes "Side-by-side installable debug APK (\`org.jellyfin.androidtv.debug\`) with in-progress Live TV recording HLS playback, seeking, and Watch from Start from the Live TV guide."
+          fi
