@@ -13,6 +13,7 @@ import org.jellyfin.sdk.api.client.extensions.videosApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.MediaProtocol
+import org.jellyfin.sdk.model.api.MediaStreamProtocol
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
 
@@ -81,6 +82,8 @@ class JellyfinMediaStreamResolver(
 	private suspend fun getPlaybackInfo(
 		item: BaseItemDto,
 		mediaSourceId: String? = null,
+		enableDirectPlay: Boolean = true,
+		enableDirectStream: Boolean = true,
 	): MediaInfo {
 		val profile = deviceProfileBuilder()
 		val response by api.mediaInfoApi.getPostedPlaybackInfo(
@@ -88,8 +91,8 @@ class JellyfinMediaStreamResolver(
 			data = PlaybackInfoDto(
 				mediaSourceId = mediaSourceId,
 				deviceProfile = profile,
-				enableDirectPlay = true,
-				enableDirectStream = true,
+				enableDirectPlay = enableDirectPlay,
+				enableDirectStream = enableDirectStream,
 				enableTranscoding = true,
 				allowVideoStreamCopy = true,
 				allowAudioStreamCopy = true,
@@ -109,6 +112,21 @@ class JellyfinMediaStreamResolver(
 
 		requireNotNull(mediaSource) {
 			"Failed to get media info for item ${item.id} source ${mediaSourceId}: media source missing in response"
+		}
+
+		if (
+			(enableDirectPlay || enableDirectStream) &&
+			mediaSource.isInfiniteStream &&
+			!mediaSource.supportsDirectPlay &&
+			mediaSource.supportsTranscoding &&
+			(mediaSource.transcodingUrl == null || mediaSource.transcodingSubProtocol != MediaStreamProtocol.HLS)
+		) {
+			return getPlaybackInfo(
+				item = item,
+				mediaSourceId = mediaSourceId,
+				enableDirectPlay = false,
+				enableDirectStream = false,
+			)
 		}
 
 		return MediaInfo(
