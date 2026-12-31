@@ -1067,12 +1067,14 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         }
     }
 
+    private static final long SKIP_DEBOUNCE_MS = 300L;
     private long currentSkipPos = 0;
     private final Runnable skipRunnable = () -> {
         if (!(isPlaying() || isPaused())) return; // in case we completed since this was requested
 
-        seek(currentSkipPos);
+        long target = currentSkipPos;
         currentSkipPos = 0;
+        seek(target);
     };
 
     private void skip(int msec) {
@@ -1081,7 +1083,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             refreshCurrentPosition();
             long duration = getDuration();
             long basePos = currentSkipPos == 0 ? mCurrentPosition : currentSkipPos;
-            long targetPos = basePos + msec;
+            long targetPos = SeekGridHelper.computeSnappedTarget(basePos, msec);
             if (duration > 0) {
                 if (msec > 0 && basePos >= duration - 1000) {
                     return;
@@ -1094,11 +1096,14 @@ public class PlaybackController implements PlaybackControllerNotifiable {
                 currentSkipPos = Math.max(0, targetPos);
             }
 
-            Timber.i("Skip amount requested was %s. Calculated position is %s", msec, currentSkipPos);
+            Timber.i("Skip amount requested was %s (grid-snapped from %s). Calculated position is %s", msec, basePos, currentSkipPos);
             Timber.i("Duration reported as: %s current pos: %s", getDuration(), mCurrentPosition);
 
             mSeekPosition = currentSkipPos;
-            mHandler.postDelayed(skipRunnable, 800);
+            if (mFragment != null) {
+                mFragment.setCurrentTime(currentSkipPos);
+            }
+            mHandler.postDelayed(skipRunnable, SKIP_DEBOUNCE_MS);
         }
     }
 
